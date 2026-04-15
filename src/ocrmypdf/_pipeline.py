@@ -351,7 +351,18 @@ def is_ocr_required(page_context: PageContext) -> bool:
         # ahead and rasterize. If not forced, then pretend there's no text
         # on the page at all so we don't lose anything.
         # This could be made smarter by explicitly searching for vector art.
-        if options.force_ocr and options.oversample:
+        
+        # Check for per-page force OCR flag (set by plugins for specific pages)
+        force_this_page = getattr(pageinfo, '_force_ocr_page', False)
+        
+        if force_this_page:
+            # Plugin explicitly requested OCR for this page (e.g., vector path text)
+            log.info(
+                "page has no images - "
+                f"rasterizing at {VECTOR_PAGE_DPI} DPI because "
+                "plugin set per-page force OCR flag"
+            )
+        elif options.force_ocr and options.oversample:
             # The user really wants to reprocess this file
             log.info(
                 "page has no images - "
