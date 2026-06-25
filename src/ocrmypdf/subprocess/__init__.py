@@ -56,6 +56,12 @@ def run(
     """
     args, env, process_log, _text = _fix_process_args(args, env, kwargs)
 
+    # Run in a new session so that fatal signals from subprocesses (e.g.
+    # SIGABRT from a Ghostscript crash) are contained within the subprocess's
+    # own process group and cannot propagate to the calling process.
+    if sys.platform != 'win32':
+        kwargs.setdefault('start_new_session', True)
+
     stderr = None
     stderr_name = 'stderr' if not logs_errors_to_stdout else 'stdout'
     try:
@@ -97,6 +103,10 @@ def run_polling_stderr(
     """
     args, env, process_log, text = _fix_process_args(args, env, kwargs)
     assert text, "Must use text=True"
+
+    # Run in a new session — same reason as ocrmypdf.subprocess.run().
+    if sys.platform != 'win32':
+        kwargs.setdefault('start_new_session', True)
 
     with Popen(args, env=env, **kwargs) as proc:
         lines = []
