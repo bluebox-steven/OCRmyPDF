@@ -264,10 +264,16 @@ def _find_image_xrefs_container(
     exclude_xrefs: MutableSet[Xref],
     pageno_for_xref: dict[Xref, int],
     depth: int = 0,
+    visited_forms: dict[Xref, int] | None = None,
 ):
     """Find all image XRefs or Form XObject and add to the include/exclude sets."""
+    # Shallower revisits may reveal descendants hidden by the depth limit.
+    if visited_forms is None:
+        visited_forms = {}
     if depth > 10:
-        log.warning("Recursion depth exceeded in _find_image_xrefs_page")
+        # With visited_forms memoization, this is a soft DAG-height guard
+        # rather than a cycle defense, so a debug log is sufficient.
+        log.debug("Recursion depth exceeded in _find_image_xrefs_page")
         return
     try:
         xobjs = container.Resources.XObject
@@ -280,7 +286,11 @@ def _find_image_xrefs_container(
         if xref in include_xrefs or xref in exclude_xrefs:
             continue  # Already processed
         if Name.Subtype in image and image.Subtype == Name.Form:
-            # Recurse into Form XObjects
+            form_depth = depth + 1
+            previous_depth = visited_forms.get(xref)
+            if previous_depth is not None and previous_depth <= form_depth:
+                continue
+            visited_forms[xref] = form_depth
             log.debug(f"Recursing into Form XObject {_imname} in page {pageno}")
             _find_image_xrefs_container(
                 pdf,
@@ -289,7 +299,8 @@ def _find_image_xrefs_container(
                 include_xrefs,
                 exclude_xrefs,
                 pageno_for_xref,
-                depth + 1,
+                form_depth,
+                visited_forms,
             )
             continue
         if Name.SMask in image:
