@@ -264,15 +264,12 @@ def _find_image_xrefs_container(
     exclude_xrefs: MutableSet[Xref],
     pageno_for_xref: dict[Xref, int],
     depth: int = 0,
-    visited_forms: MutableSet[Xref] | None = None,
+    visited_forms: dict[Xref, int] | None = None,
 ):
     """Find all image XRefs or Form XObject and add to the include/exclude sets."""
-    # Form XObjects are not added to include/exclude_xrefs, so the dedup
-    # check below doesn't catch Form-XObject cycles or DAGs. Track them in
-    # a shared set so each Form is only descended into once per document
-    # (issue #1321).
+    # Shallower revisits may reveal descendants hidden by the depth limit.
     if visited_forms is None:
-        visited_forms = set()
+        visited_forms = {}
     if depth > 10:
         # With visited_forms memoization, this is a soft DAG-height guard
         # rather than a cycle defense, so a debug log is sufficient.
@@ -289,9 +286,11 @@ def _find_image_xrefs_container(
         if xref in include_xrefs or xref in exclude_xrefs:
             continue  # Already processed
         if Name.Subtype in image and image.Subtype == Name.Form:
-            if xref in visited_forms:
+            form_depth = depth + 1
+            previous_depth = visited_forms.get(xref)
+            if previous_depth is not None and previous_depth <= form_depth:
                 continue
-            visited_forms.add(xref)
+            visited_forms[xref] = form_depth
             log.debug(f"Recursing into Form XObject {_imname} in page {pageno}")
             _find_image_xrefs_container(
                 pdf,
@@ -300,7 +299,7 @@ def _find_image_xrefs_container(
                 include_xrefs,
                 exclude_xrefs,
                 pageno_for_xref,
-                depth + 1,
+                form_depth,
                 visited_forms,
             )
             continue

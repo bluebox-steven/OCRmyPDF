@@ -6,6 +6,7 @@ from __future__ import annotations
 from io import BytesIO
 from os import fspath
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import img2pdf
@@ -261,6 +262,42 @@ def test_find_formx_circular_reference(resources, tmp_path, caplog):
         for record in caplog.records
         if 'Recursing into Form XObject' in record.getMessage()
     ) == 1
+
+
+@pytest.mark.parametrize('wrapper_count', [9, 10])
+@pytest.mark.parametrize('with_mask', [False, True])
+def test_find_formx_revisits_shared_form_at_shallower_depth(
+    resources, wrapper_count, with_mask
+):
+    with pikepdf.open(resources / 'formxobject.pdf') as pdf:
+        original_form = pdf.pages[0].obj.Resources.XObject.Form1
+        xobjects = {}
+        if with_mask:
+            mask = pdf.make_stream(b'')
+            mask.Subtype = Name.Image
+            original_form.Resources.XObject.Im1.SMask = mask
+            xobjects['/Mask'] = mask
+        expected_xrefs, expected_pages = opt._find_image_xrefs(pdf)
+
+        def form_containing(child):
+            form = pdf.make_stream(b'')
+            form.Subtype = Name.Form
+            form.Resources = Dictionary({'/XObject': Dictionary({'/Child': child})})
+            return form
+
+        shared = form_containing(original_form)
+        deep = shared
+        for _ in range(wrapper_count):
+            deep = form_containing(deep)
+        xobjects.update({'/ADeep': deep, '/BShallow': shared})
+        page = SimpleNamespace(Resources=SimpleNamespace(XObject=xobjects))
+        included, excluded, pages = set(), set(), {}
+        opt._find_image_xrefs_container(pdf, page, 0, included, excluded, pages)
+
+        assert included - excluded == expected_xrefs
+        assert {xref: pages[xref] for xref in expected_xrefs} == expected_pages
+        if with_mask:
+            assert mask.objgen[0] in excluded
 
 
 def test_extract_image_filter_with_pdf_image():
